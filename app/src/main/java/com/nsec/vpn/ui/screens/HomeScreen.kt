@@ -53,7 +53,8 @@ fun HomeScreen(
     rewardBusy: Boolean = false,
     onWatchReward: () -> Unit = onUpgradeClicked,
     serverStatusNow: Long = System.currentTimeMillis(),
-    isVisible: Boolean = true
+    isVisible: Boolean = true,
+    isAdPreparing: Boolean = false
 ) {
     val isConnected = vpnState is VpnState.Connected
     val connectedNode by tunnelManager.connectedNode.collectAsState()
@@ -181,7 +182,8 @@ fun HomeScreen(
             vpnState = vpnState,
             onToggle = onToggleVpn,
             compact = true,
-            animationsEnabled = isVisible
+            animationsEnabled = isVisible,
+            isAdPreparing = isAdPreparing
         )
 
         Spacer(modifier = Modifier.height(12.dp))

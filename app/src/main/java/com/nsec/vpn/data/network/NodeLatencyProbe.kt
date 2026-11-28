@@ -28,9 +28,10 @@ object NodeLatencyProbe {
     }
 
     suspend fun measure(host: String?): Long? = withContext(Dispatchers.IO) {
-        if (!validPublicIpv4(host)) return@withContext null
+        val targetHost = host ?: return@withContext null
+        if (!validPublicIpv4(targetHost)) return@withContext null
         val process = try {
-            ProcessBuilder("/system/bin/ping", "-n", "-c", "1", "-W", "2", host!!)
+            ProcessBuilder("/system/bin/ping", "-n", "-c", "1", "-W", "2", targetHost)
                 .redirectErrorStream(true).start()
         } catch (_: java.io.IOException) { return@withContext null }
         try {

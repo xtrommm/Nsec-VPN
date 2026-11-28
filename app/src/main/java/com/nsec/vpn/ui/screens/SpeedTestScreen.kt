@@ -1,10 +1,6 @@
 package com.nsec.vpn.ui.screens
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,34 +8,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nsec.vpn.R
 import com.nsec.vpn.data.model.Server
 import com.nsec.vpn.data.model.VpnState
 import com.nsec.vpn.data.monetization.AdMobConfig
 import com.nsec.vpn.data.monetization.NativeAdManager
+import com.nsec.vpn.data.network.SpeedTestFeature
 import com.nsec.vpn.ui.components.SmartNativeAd
-import com.nsec.vpn.ui.theme.*
-import com.nsec.vpn.data.network.SpeedTestClient
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collect
-import java.util.Locale
+import com.nsec.vpn.ui.theme.PrimaryBlue
 
 @Composable
 fun SpeedTestScreen(
@@ -47,77 +34,9 @@ fun SpeedTestScreen(
     nativeAdManager: NativeAdManager,
     modifier: Modifier = Modifier,
     userTier: String = "FREE",
-    adMobConfig: AdMobConfig = AdMobConfig(),
+    adMobConfig: AdMobConfig = AdMobConfig()
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val manager = com.nsec.vpn.vpn.WireGuardTunnelManager.getInstance(context)
-    val tunnelState by manager.vpnState.collectAsState()
-    val coroutineScope = rememberCoroutineScope()
-    var isTesting by remember { mutableStateOf(value = false) }
-    var currentSpeedMbps by remember { mutableFloatStateOf(0f) }
-    var pingMs by remember { mutableStateOf<Long?>(null) }
-    var jitterMs by remember { mutableStateOf<Long?>(null) }
-    var peakSpeedMbps by remember { mutableStateOf<Float?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var confirmTest by remember { mutableStateOf(false) }
-    var testJob by remember { mutableStateOf<Job?>(null) }
-    var phase by remember { mutableStateOf("Ready") }
-    DisposableEffect(Unit) { onDispose { testJob?.cancel() } }
-    LaunchedEffect(tunnelState) {
-        if (tunnelState !is VpnState.Connected && isTesting) {
-            testJob?.cancel(); errorMessage = "VPN Disconnected. Reconnect And Retry."
-        }
-    }
-
-    val animatedSpeed by animateFloatAsState(
-        targetValue = currentSpeedMbps,
-        animationSpec = tween(durationMillis = 300),
-        label = "speedNeedle",
-    )
-
-    val outlineColor = MaterialTheme.colorScheme.outline
-
-    fun runSpeedTest() {
-        if (isTesting) return
-        errorMessage = null
-        val nodeName = manager.connectedNode.value?.nodeName
-        if (nodeName.isNullOrBlank()) { errorMessage = "The Connected Node Has No Verified Name. Reconnect And Retry."; return }
-        isTesting = true
-        currentSpeedMbps = 0f; pingMs = null; jitterMs = null
-        peakSpeedMbps = null
-        testJob = coroutineScope.launch {
-            try {
-                withTimeout(65000) {
-                    SpeedTestClient.measure(context, manager).collect { result ->
-                        phase = result.phase; currentSpeedMbps = result.speed
-                        if (result.ping > 0) { pingMs = result.ping.toLong(); jitterMs = result.jitter.toLong() }
-                        val measuredPeak = maxOf(result.speed, result.download, result.upload)
-                        if (measuredPeak > 0) peakSpeedMbps = maxOf(peakSpeedMbps ?: 0f, measuredPeak)
-                        result.error?.let { errorMessage = it }
-                        if (result.completed) {
-                            phase = "Complete"
-                        }
-                    }
-                }
-            } catch (_: TimeoutCancellationException) {
-                errorMessage = "Speed Test Timed Out. Retry When The Connection Is Stable."
-            } catch (cancelled: CancellationException) {
-                phase = "Cancelled"; throw cancelled
-            } catch (error: Exception) {
-                errorMessage = error.message ?: "Speed Test Failed. Please Retry."
-            } finally { isTesting = false }
-        }
-    }
-
-    if (confirmTest) {
-        AlertDialog(
-            onDismissRequest = { confirmTest = false },
-            title = { Text("Run VPN speed test") },
-            text = { Text("Tests Inside This App Using The Separately Installed Nsec VPN Speed Helper. Up To 192 MiB Of Test Payload Plus Network Overhead May Be Used. Cloudflare Sees The VPN Node's Exit IP. Ads Remain Outside The VPN. HTTP Latency Includes Provider Response Time.") },
-            confirmButton = { TextButton(onClick = { confirmTest = false; runSpeedTest() }) { Text("START") } },
-            dismissButton = { TextButton(onClick = { confirmTest = false }) { Text("CANCEL") } }
-        )
-    }
+    val context = LocalContext.current
 
     Column(
         modifier = modifier
@@ -136,77 +55,42 @@ fun SpeedTestScreen(
 
         Text(
             text = "Test Your Connected VPN Server Speed",
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            textAlign = TextAlign.Center,
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(190.dp),
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeWidth = 11.dp.toPx()
-                val radius = (size.minDimension - strokeWidth) / 2
-                val center = Offset(size.width / 2, size.height / 2)
-
-                drawArc(
-                    color = outlineColor,
-                    startAngle = 150f,
-                    sweepAngle = 240f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - radius, center.y - radius),
-                    size = Size(radius * 2, radius * 2),
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                )
-
-                val fraction = (animatedSpeed / 120f).coerceIn(0f, 1f)
-                val activeSweep = fraction * 240f
-
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        listOf(PrimaryBlue, EmeraldGreen),
-                    ),
-                    startAngle = 150f,
-                    sweepAngle = activeSweep,
-                    useCenter = false,
-                    topLeft = Offset(center.x - radius, center.y - radius),
-                    size = Size(radius * 2, radius * 2),
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                )
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
-                    text = String.format(Locale.US, "%.1f", animatedSpeed),
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "Mbps",
+                    text = stringResource(R.string.speed_test_unavailable),
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        com.nsec.vpn.ui.components.SpeedTestMetrics(
-            pingMs = pingMs, jitterMs = jitterMs,
-            peakMbps = peakSpeedMbps
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Button(
-            onClick = { confirmTest = true },
-            enabled = !isTesting && tunnelState is VpnState.Connected,
+            onClick = {
+                SpeedTestFeature.showUnavailableToast(context)
+            },
             colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
@@ -217,25 +101,19 @@ fun SpeedTestScreen(
             Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = if (isTesting) "TESTING IN PROGRESS..." else "TEST NOW",
+                text = "TEST NOW",
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
             )
         }
 
-        Text(phase, modifier = Modifier.padding(top = 8.dp))
-        if (isTesting) OutlinedButton(onClick = { testJob?.cancel() }) { Text("CANCEL TEST") }
-        errorMessage?.let { message ->
-            Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         SmartNativeAd(
             nativeAdManager = nativeAdManager,
             adMobConfig = adMobConfig,
             userTier = userTier,
-            vpnState = tunnelState,
+            vpnState = VpnState.Connected,
             modifier = Modifier.fillMaxWidth()
         )
     }

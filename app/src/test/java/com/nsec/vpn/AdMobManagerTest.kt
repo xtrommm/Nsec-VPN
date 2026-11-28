@@ -64,7 +64,9 @@ class AdMobManagerTest {
 
         assertFalse(manager.canShowInterstitial())
     }
-    @Test fun localAdFreeRewardIsVisibleBeforeSdkInitialization() {
+
+    @Test
+    fun localAdFreeRewardIsVisibleBeforeSdkInitialization() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         context.getSharedPreferences("nsec_ad_free_reward", 0).edit().clear().commit()
         val bootKey = android.provider.Settings.Global.BOOT_COUNT
@@ -83,4 +85,22 @@ class AdMobManagerTest {
         }
     }
 
+    @Test
+    fun owedAdStateTransitions_coverAllRules() {
+        val manager = AdMobManager(ApplicationProvider.getApplicationContext(), initializeSdk = { it() })
+        manager.initialize()
+        manager.updateConfig(AdMobConfig(interstitialEnabled = true, interstitialIntervalSeconds = 0))
+
+        // 1. Not loaded -> fallback connect -> OWED_POST_CONNECT
+        manager.onConnectTapAttempted(true)
+        assertEquals(com.nsec.vpn.data.monetization.ConnectAdState.OWED_POST_CONNECT, manager.connectAdState)
+
+        // 2. Disconnect clears owed
+        manager.clearOwed("disconnected")
+        assertEquals(com.nsec.vpn.data.monetization.ConnectAdState.SETTLED, manager.connectAdState)
+
+        // 3. Remote disabled -> DISABLED
+        manager.onConnectTapAttempted(false)
+        assertEquals(com.nsec.vpn.data.monetization.ConnectAdState.DISABLED, manager.connectAdState)
+    }
 }

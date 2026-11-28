@@ -34,6 +34,7 @@ class NsecVpnService : Service() {
         }
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        android.util.Log.d("NsecVpnService", "onStartCommand: action=${intent?.action}")
         if (intent?.action == ACTION_DISCONNECT) {
             WireGuardTunnelManager.getInstance(this).disconnect()
             if (WireGuardTunnelManager.getInstance(this).vpnState.value is VpnState.Disconnected) {
@@ -61,7 +62,11 @@ class NsecVpnService : Service() {
         if (Build.VERSION.SDK_INT >= 34) ServiceCompat.startForeground(this, 1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         else startForeground(1001, notification)
     }
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    override fun onDestroy() {
+        android.util.Log.d("NsecVpnService", "onDestroy stack:\n${Throwable().stackTraceToString()}")
+        scope.cancel()
+        super.onDestroy()
+    }
     companion object {
         const val ACTION_CONNECT = "com.nsec.vpn.ACTION_CONNECT"
         const val ACTION_DISCONNECT = "com.nsec.vpn.ACTION_DISCONNECT"

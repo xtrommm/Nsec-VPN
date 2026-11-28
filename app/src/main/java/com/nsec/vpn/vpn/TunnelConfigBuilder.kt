@@ -9,12 +9,20 @@ import com.wireguard.config.InetNetwork
 import java.net.InetAddress
 
 object TunnelConfigBuilder {
-    fun build(tc: TunnelConfig, privateKey: String, ownPackage: String, excludedApps: Set<String>, dnsOverride: List<String> = emptyList()): Config {
+    fun build(
+        tc: TunnelConfig,
+        privateKey: String,
+        ownPackage: String,
+        excludedApps: Set<String>,
+        dnsOverride: List<String> = emptyList(),
+        excludeOwnPackage: Boolean = true
+    ): Config {
         require(WireGuardTunnelManager.validateTunnelConfig(tc).isValid) { "Invalid server configuration" }
         require(ownPackage.isNotBlank())
         val dns = dnsOverride.ifEmpty { tc.dnsServers }
+        val excluded = if (excludeOwnPackage) excludedApps + ownPackage else excludedApps
         val iface = Interface.Builder().parsePrivateKey(privateKey).addAddress(InetNetwork.parse(tc.clientAddress))
-            .setMtu(tc.mtu).excludeApplications(excludedApps + ownPackage)
+            .setMtu(tc.mtu).excludeApplications(excluded)
         dns.forEach {
             require(it.matches(Regex("\\d+\\.\\d+\\.\\d+\\.\\d+")) && !WireGuardTunnelManager.isPrivateOrDocumentationIp(it)) { "Invalid DNS address" }
             InetNetwork.parse("$it/32")

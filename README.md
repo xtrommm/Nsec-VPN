@@ -165,7 +165,7 @@ Remote settings are refreshed by the Android activity every 30 seconds and cache
 
 ## Android experience phase 2
 
-Navigation, Settings support/server requests/device ID, persisted DNS reconnect, verified server cache and truthful troubleshooting are covered in [EXPERIENCE-PHASE2.md](docs/EXPERIENCE-PHASE2.md). Speed tests now stay in-app and require the separately installed, matching-signature `speedtest-helper` APK; main app ad traffic remains excluded. Use `scripts/install-android-debug.ps1` in Android Studio Terminal to build/install both APKs. Apply the phase-1 backend migration first, and wait for CI and phone verification before publishing.
+Navigation, Settings support/server requests/device ID, persisted DNS reconnect, verified server cache and truthful troubleshooting are covered in [EXPERIENCE-PHASE2.md](docs/EXPERIENCE-PHASE2.md). Speed tests now run in-app using an on-demand Play Feature Delivery dynamic feature module (`speedtest_helper`); main app ad traffic remains excluded. Apply the phase-1 backend migration first, and wait for CI and phone verification before publishing.
 
 ## App appearance update
 
@@ -179,7 +179,7 @@ See [Actions CI repair](docs/ACTIONS-CI-REPAIR.md) for the failed run evidence a
 
 See [live load/rewarded VIP](docs/LIVE-LOAD-REWARDED-VIP.md). Configure Rewarded pass minutes = 45 in the VPN admin panel to show/grant the requested offer. Home displays the real connected node’s current measured peer capacity while foreground polling runs; no migration is needed.
 
-The VPN-bound speed test still requires the matching-signature companion application. See [two-app Google Play release](docs/PLAY-STORE-TWO-APPS.md) before publishing either bundle.
+The VPN-bound speed test is delivered on demand via Google Play Feature Delivery.
 
 ### Compact Home layout
 

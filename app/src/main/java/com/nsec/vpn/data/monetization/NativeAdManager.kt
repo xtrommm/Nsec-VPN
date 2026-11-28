@@ -27,6 +27,15 @@ class NativeAdManager(private val context: Context) {
     private var configuredUnit: String? = null
     private var configuredEnabled = true
     private var generation = 0
+    @Volatile var isPaused = false
+        private set
+
+    fun setPaused(paused: Boolean) {
+        isPaused = paused
+        if (paused) {
+            isPreloading.set(false)
+        }
+    }
 
     fun configure(adUnitId: String, enabled: Boolean) {
         if (configuredUnit != adUnitId || configuredEnabled != enabled) {
@@ -43,7 +52,7 @@ class NativeAdManager(private val context: Context) {
     val adLoadedEvent: StateFlow<Long> = _adLoadedEvent.asStateFlow()
 
     fun preloadNativeAds(adUnitId: String, enabled: Boolean) {
-        if (!enabled || !configuredEnabled || (configuredUnit != null && configuredUnit != adUnitId) || pool.size + assignedAds.size >= maxPoolSize || isPreloading.get()) {
+        if (isPaused || !enabled || !configuredEnabled || (configuredUnit != null && configuredUnit != adUnitId) || pool.size + assignedAds.size >= maxPoolSize || isPreloading.get()) {
             return
         }
 
@@ -96,6 +105,7 @@ class NativeAdManager(private val context: Context) {
     }
 
     fun acquireAd(): NativeAd? {
+        if (isPaused) return null
         // Clean up any destroyed or invalid ads from pool
         val iterator = pool.iterator()
         while (iterator.hasNext()) {

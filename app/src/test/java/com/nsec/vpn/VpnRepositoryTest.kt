@@ -186,14 +186,14 @@ class VpnRepositoryTest {
 
         val favServerInRepo1 = repository1.servers.value.find { it.id == serverToFav }
         assertNotNull(favServerInRepo1)
-        assertTrue(favServerInRepo1!!.isFavorite)
+        assertTrue(favServerInRepo1?.isFavorite == true)
 
         // Simulate app restart / new repository instance reading from persistent KeyStoreManager
         val repository2 = VpnRepository(context, fakeApi, keyStoreManager)
         repository2.refreshServers()
         val favServerInRepo2 = repository2.servers.value.find { it.id == serverToFav }
         assertNotNull(favServerInRepo2)
-        assertTrue(favServerInRepo2!!.isFavorite)
+        assertTrue(favServerInRepo2?.isFavorite == true)
     }
 
     @Test

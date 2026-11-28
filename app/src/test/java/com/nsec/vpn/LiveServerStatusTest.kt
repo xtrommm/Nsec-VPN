@@ -36,11 +36,11 @@ class LiveServerStatusTest {
         premium = true
         repo.refreshServers(refreshLatency = false, force = true, showLoading = false)
         assertTrue(repo.servers.value.single().isPremiumOnly)
-        assertTrue(repo.selectedServer.value!!.isPremiumOnly)
+        assertTrue(repo.selectedServer.value?.isPremiumOnly == true)
         premium = false
         repo.refreshServers(refreshLatency = false, force = true, showLoading = false)
         assertFalse(repo.servers.value.single().isPremiumOnly)
-        assertFalse(repo.selectedServer.value!!.isPremiumOnly)
+        assertFalse(repo.selectedServer.value?.isPremiumOnly == true)
         fail = true
         repo.refreshServers(refreshLatency = false, force = true, showLoading = false)
         assertEquals(4, requests)

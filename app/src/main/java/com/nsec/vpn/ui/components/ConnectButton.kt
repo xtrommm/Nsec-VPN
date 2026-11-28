@@ -39,10 +39,11 @@ fun ConnectButton(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
-    animationsEnabled: Boolean = true
+    animationsEnabled: Boolean = true,
+    isAdPreparing: Boolean = false
 ) {
     val resumed = isUiResumed()
-    val pulseScale = if (animationsEnabled && resumed && (vpnState is VpnState.Connected || vpnState is VpnState.Connecting)) {
+    val pulseScale = if (animationsEnabled && resumed && (isAdPreparing || vpnState is VpnState.Connected || vpnState is VpnState.Connecting)) {
         val transition = rememberInfiniteTransition(label = "pulseTransition")
         transition.animateFloat(
             initialValue = 1f,
@@ -52,15 +53,18 @@ fun ConnectButton(
         )
     } else remember { mutableFloatStateOf(1f) }
 
-    // State feedback is immediate; a 500ms colour tween looked like delayed input.
-    val buttonColor = when (vpnState) {
+    val buttonColor = if (isAdPreparing) {
+        AmberWarning
+    } else when (vpnState) {
         is VpnState.Connected -> EmeraldGreen
         is VpnState.Connecting -> AmberWarning
         is VpnState.Disconnecting, is VpnState.Error -> CrimsonError
         is VpnState.Disconnected -> PrimaryBlue
     }
 
-    val labelText = when (vpnState) {
+    val labelText = if (isAdPreparing) {
+        "PREPARING..."
+    } else when (vpnState) {
         is VpnState.Connected -> "PROTECTED"
         is VpnState.Connecting -> "CONNECTING..."
         is VpnState.Disconnecting -> "DISCONNECTING..."
@@ -68,7 +72,9 @@ fun ConnectButton(
         is VpnState.Disconnected -> "TAP TO CONNECT"
     }
 
-    val labelColor = when (vpnState) {
+    val labelColor = if (isAdPreparing) {
+        MaterialTheme.colorScheme.statusWarning
+    } else when (vpnState) {
         is VpnState.Connected -> MaterialTheme.colorScheme.statusSuccess
         is VpnState.Connecting -> MaterialTheme.colorScheme.statusWarning
         is VpnState.Disconnecting, is VpnState.Error -> MaterialTheme.colorScheme.error
@@ -84,7 +90,7 @@ fun ConnectButton(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(if (compact) 170.dp else 220.dp)
         ) {
-            if (vpnState is VpnState.Connected || vpnState is VpnState.Connecting) {
+            if (isAdPreparing || vpnState is VpnState.Connected || vpnState is VpnState.Connecting) {
                 Box(
                     modifier = Modifier
                         .size(if (compact) 148.dp else 200.dp)
@@ -132,12 +138,12 @@ fun ConnectButton(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = androidx.compose.material3.ripple(),
                         role = androidx.compose.ui.semantics.Role.Button,
-                        enabled = ConnectionPresentation.canToggle(vpnState),
+                        enabled = !isAdPreparing && ConnectionPresentation.canToggle(vpnState),
                         onClick = onToggle
                     )
                     .testTag("vpn_connect_button")
             ) {
-                if (vpnState is VpnState.Connecting || vpnState is VpnState.Disconnecting) {
+                if (isAdPreparing || vpnState is VpnState.Connecting || vpnState is VpnState.Disconnecting) {
                     CircularProgressIndicator(
                         color = buttonColor,
                         strokeWidth = 3.dp,
@@ -146,9 +152,10 @@ fun ConnectButton(
                 }
 
                 Icon(
-                    imageVector = when (vpnState) {
-                        is VpnState.Connected -> Icons.Default.Security
-                        is VpnState.Error -> Icons.Default.Refresh
+                    imageVector = when {
+                        isAdPreparing -> Icons.Default.PowerSettingsNew
+                        vpnState is VpnState.Connected -> Icons.Default.Security
+                        vpnState is VpnState.Error -> Icons.Default.Refresh
                         else -> Icons.Default.PowerSettingsNew
                     },
                     contentDescription = labelText,

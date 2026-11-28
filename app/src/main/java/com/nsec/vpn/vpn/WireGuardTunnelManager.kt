@@ -48,6 +48,19 @@ class WireGuardTunnelManager private constructor(private val context: android.ap
     var lastError: String? = null; private set
     var latestHandshakeAgeSeconds = 0L; private set
     var activeTunnelConfig: TunnelConfig? = null; private set
+    var isSelfExcluded: Boolean = true; private set
+    @Volatile var isMaintenanceRebuild: Boolean = false; private set
+
+    fun setMaintenanceRebuild(active: Boolean) {
+        isMaintenanceRebuild = active
+        android.util.Log.d("NsecSpeed", "isMaintenanceRebuild=$active")
+    }
+
+    private fun setVpnState(state: VpnState) {
+        android.util.Log.e("NsecVpnState", "VpnState -> $state (isMaintenanceRebuild=$isMaintenanceRebuild)")
+        _vpnState.value = state
+    }
+
     private val operations = TunnelOperations()
     private val _operationError = MutableStateFlow<String?>(null)
     val operationError: StateFlow<String?> = _operationError.asStateFlow()
@@ -61,8 +74,13 @@ class WireGuardTunnelManager private constructor(private val context: android.ap
     private val tunnel = object : Tunnel {
         override fun getName() = "NsecVpnTunnel"
         override fun onStateChange(newState: Tunnel.State) {
+            android.util.Log.d("NsecVpnState", "tunnel.onStateChange: newState=$newState, isMaintenanceRebuild=$isMaintenanceRebuild")
             if (newState == Tunnel.State.DOWN && !stopping && _vpnState.value is VpnState.Connected) {
-                scope.launch { recoverStaleTunnel() }
+                if (!isMaintenanceRebuild) {
+                    scope.launch { recoverStaleTunnel() }
+                } else {
+                    android.util.Log.d("NsecSpeed", "Ignoring Tunnel.State.DOWN during maintenance rebuild")
+                }
             }
         }
     }
@@ -75,7 +93,7 @@ class WireGuardTunnelManager private constructor(private val context: android.ap
         VpnService.prepare(context)?.let { onNeedsPermission(it); return }
         lastExcludedApps = excludedApps; lastDns = dnsServers
         reconnectCount = 0
-        _vpnState.value = VpnState.Connecting
+        setVpnState(VpnState.Connecting)
         connectJob = launchOperation { connectWithFailover(server, dnsServers, excludedApps) }
     }
     private fun launchOperation(previous: Job? = null, work: suspend () -> Unit): Job = scope.launch {
@@ -139,10 +157,10 @@ class WireGuardTunnelManager private constructor(private val context: android.ap
                 connectionStartTime = SystemClock.elapsedRealtime()
                 }, handshake = { tc -> waitForHandshakeOrTimeout(HANDSHAKE_TIMEOUT_MS, tc.serverPublicKey) })
                 _connectedNode.value = tc
-                activeServer = vpnRepository.servers.value.firstOrNull { it.id == tc.nodeId } ?: server
+                val targetServer = activeServer ?: server
                 keyStoreManager.saveConnectionIntent(org.json.JSONObject()
-                    .put("nodeId", activeServer!!.id).put("countryCode", activeServer!!.countryCode)
-                    .put("city", activeServer!!.city).toString())
+                    .put("nodeId", targetServer.id).put("countryCode", targetServer.countryCode)
+                    .put("city", targetServer.city).toString())
                 _vpnState.value = VpnState.Connected
                 updateNotification(tc.nodeName ?: server.name)
                 startStatsMonitoring(tc.serverPublicKey)
@@ -240,20 +258,21 @@ class WireGuardTunnelManager private constructor(private val context: android.ap
         if (id != null && key != null) RemotePeerCleanup.enqueue(scope) {
             vpnRepository.notifyDisconnect(id, key)
         }
-        activePeerId = null; activeTunnelConfig = null; _connectedNode.value = null; _activeDns.value = emptyList()
+        activePeerId = null; activeTunnelConfig = null; _connectedNode.value = null; _activeDns.value = emptyList(); isSelfExcluded = true
         context.stopService(Intent(context, NsecVpnService::class.java))
     }
     @Synchronized
     fun disconnect() {
         if (_vpnState.value is VpnState.Disconnected || _vpnState.value is VpnState.Disconnecting) return
-        _vpnState.value = VpnState.Disconnecting
+        isMaintenanceRebuild = false
+        setVpnState(VpnState.Disconnecting)
         statsJob?.cancel()
         val job = connectJob; connectJob = null
         launchOperation(previous = job) {
             keyStoreManager.saveConnectionIntent(null)
             teardown()
             activeClientPublicKey = null; activeServer = null
-            _vpnStats.value = VpnStats(); _vpnState.value = VpnState.Disconnected
+            _vpnStats.value = VpnStats(); setVpnState(VpnState.Disconnected)
         }
     }
     @Synchronized
@@ -286,6 +305,25 @@ class WireGuardTunnelManager private constructor(private val context: android.ap
             teardown()
             currentCoroutineContext().ensureActive()
             connectWithFailover(server, lastDns, lastExcludedApps)
+        }
+    }
+
+    suspend fun rebuildTunnelExclusion(excludeOwnPackage: Boolean) {
+        val tc = activeTunnelConfig ?: return
+        if (_vpnState.value !is VpnState.Connected) return
+        isSelfExcluded = excludeOwnPackage
+        operations.exclusive {
+            val keyPair = keyStoreManager.getOrCreateWireGuardKeyPair()
+            val config = TunnelConfigBuilder.build(
+                tc = tc,
+                privateKey = keyPair.privateKey.toBase64(),
+                ownPackage = context.packageName,
+                excludedApps = lastExcludedApps,
+                dnsOverride = lastDns,
+                excludeOwnPackage = excludeOwnPackage
+            )
+            backend.setState(tunnel, Tunnel.State.UP, config)
+            android.util.Log.d("NsecSpeed", "rebuildTunnelExclusion completed: excludeOwnPackage=$excludeOwnPackage")
         }
     }
 

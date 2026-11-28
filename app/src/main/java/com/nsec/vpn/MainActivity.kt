@@ -101,7 +101,8 @@ class MainActivity : ComponentActivity() {
                 var currentTab by rememberSaveable(stateSaver = Saver<Screen, String>(save = { it.route }, restore = { route -> listOf(Screen.Home, Screen.Servers, Screen.SpeedTest, Screen.Settings).firstOrNull { it.route == route } ?: Screen.Home })) { mutableStateOf<Screen>(Screen.Home) }
                 var activeSubScreen by rememberSaveable { mutableStateOf<String?>(null) }
                 var isUserInitiatedConnect by rememberSaveable { mutableStateOf(false) }
-
+                var isAdPreparing by remember { mutableStateOf(false) }
+                var pendingConnectOnResume by remember { mutableStateOf(false) }
 
                 var showVipModal by remember { mutableStateOf(false) }
                 var showVipRequired by rememberSaveable { mutableStateOf(false) }
@@ -128,6 +129,49 @@ class MainActivity : ComponentActivity() {
                     return com.nsec.vpn.ui.components.VipAccessGate.requiresVip(server, vpnRepo.userTier.value)
                 }
 
+                fun executeActualConnection(server: com.nsec.vpn.data.model.Server, dns: List<String>, excludedApps: Set<String>) {
+                    tunnelManager.startConnect(
+                        server = server,
+                        dnsServers = dns,
+                        excludedApps = excludedApps,
+                        onNeedsPermission = {}
+                    )
+                }
+
+                fun proceedWithConnectionAfterAd(server: com.nsec.vpn.data.model.Server, dns: List<String>, excludedApps: Set<String>) {
+                    isAdPreparing = false
+                    val isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    if (isResumed) {
+                        executeActualConnection(server, dns, excludedApps)
+                    } else {
+                        pendingConnectOnResume = true
+                        android.util.Log.d("NsecAds", "Connection deferred until app returns to foreground")
+                    }
+                }
+
+                fun startConnectWithAdCheck(server: com.nsec.vpn.data.model.Server, dns: List<String>, excludedApps: Set<String>, isUserInitiated: Boolean) {
+                    if (!isUserInitiated) {
+                        adMobManager.onConnectTapAttempted(false)
+                        executeActualConnection(server, dns, excludedApps)
+                        return
+                    }
+
+                    val isPremium = userTier != "FREE"
+                    val adsEnabled = !isPremium && adMobConfig.interstitialEnabled
+                    adMobManager.onConnectTapAttempted(adsEnabled)
+
+                    val adReady = adsEnabled && adMobManager.canShowInterstitial() && adMobManager.isInterstitialReady()
+
+                    if (adReady) {
+                        isAdPreparing = true
+                        adMobManager.showInterstitial(this@MainActivity) {
+                            proceedWithConnectionAfterAd(server, dns, excludedApps)
+                        }
+                    } else {
+                        executeActualConnection(server, dns, excludedApps)
+                    }
+                }
+
                 val vpnPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartActivityForResult()
                 ) { result ->
@@ -136,54 +180,49 @@ class MainActivity : ComponentActivity() {
                             Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                             return@rememberLauncherForActivityResult
                         }
-                        val server = selectedServer ?: servers.firstOrNull()
-                        if (server != null) {
-                            if (needsVipAccess(server)) {
-                                isUserInitiatedConnect = false
-                                showVipRequired = true
-                                return@rememberLauncherForActivityResult
-                            }
-                            val dns = try { vpnRepo.dnsServersForConnection() } catch (error: IllegalArgumentException) {
-                                Toast.makeText(this@MainActivity, error.message ?: "Invalid DNS Settings.", Toast.LENGTH_LONG).show()
-                                return@rememberLauncherForActivityResult
-                            }
-                            tunnelManager.startConnect(
-                                server = server,
-                                dnsServers = dns,
-                                excludedApps = if (splitTunnelingEnabled) excludedPackages else emptySet(),
-                                onNeedsPermission = {}
-                            )
+                        val server = selectedServer ?: servers.firstOrNull() ?: return@rememberLauncherForActivityResult
+                        if (needsVipAccess(server)) {
+                            isUserInitiatedConnect = false
+                            showVipRequired = true
+                            return@rememberLauncherForActivityResult
                         }
+                        val dns = try { vpnRepo.dnsServersForConnection() } catch (error: IllegalArgumentException) {
+                            Toast.makeText(this@MainActivity, error.message ?: "Invalid DNS Settings.", Toast.LENGTH_LONG).show()
+                            return@rememberLauncherForActivityResult
+                        }
+                        val excludedApps = if (splitTunnelingEnabled) excludedPackages else emptySet()
+                        startConnectWithAdCheck(server, dns, excludedApps, isUserInitiatedConnect)
                     } else {
+                        isAdPreparing = false
                         Toast.makeText(this, "VPN Permission Is Required To Secure Your Connection.", Toast.LENGTH_SHORT).show()
                     }
                 }
 
                 fun startConnectInternal(isUserInitiated: Boolean) {
+                    if (isAdPreparing || vpnState is VpnState.Connecting || vpnState is VpnState.Connected) return
+
                     connectionBlockReason()?.let { message ->
                         Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                         return
                     }
                     isUserInitiatedConnect = isUserInitiated
-                    val server = selectedServer ?: servers.firstOrNull()
-                    if (server != null) {
-                        if (needsVipAccess(server)) {
-                            isUserInitiatedConnect = false
-                            showVipRequired = true
-                            return
-                        }
-                        val dns = try { vpnRepo.dnsServersForConnection() } catch (error: IllegalArgumentException) {
-                            Toast.makeText(this@MainActivity, error.message ?: "Invalid DNS Settings.", Toast.LENGTH_LONG).show()
-                            return
-                        }
-                        tunnelManager.startConnect(
-                            server = server,
-                            dnsServers = dns,
-                            excludedApps = if (splitTunnelingEnabled) excludedPackages else emptySet(),
-                            onNeedsPermission = { intent ->
-                                vpnPermissionLauncher.launch(intent)
-                            }
-                        )
+                    val server = selectedServer ?: servers.firstOrNull() ?: return
+                    if (needsVipAccess(server)) {
+                        isUserInitiatedConnect = false
+                        showVipRequired = true
+                        return
+                    }
+                    val dns = try { vpnRepo.dnsServersForConnection() } catch (error: IllegalArgumentException) {
+                        Toast.makeText(this@MainActivity, error.message ?: "Invalid DNS Settings.", Toast.LENGTH_LONG).show()
+                        return
+                    }
+                    val excludedApps = if (splitTunnelingEnabled) excludedPackages else emptySet()
+
+                    val prepIntent = android.net.VpnService.prepare(this@MainActivity)
+                    if (prepIntent != null) {
+                        vpnPermissionLauncher.launch(prepIntent)
+                    } else {
+                        startConnectWithAdCheck(server, dns, excludedApps, isUserInitiated)
                     }
                 }
 
@@ -313,22 +352,28 @@ class MainActivity : ComponentActivity() {
                     remoteConfigError?.let { Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show() }
                 }
 
+                LaunchedEffect(lifecycleOwner) {
+                    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        adMobManager.preloadInterstitial(this@MainActivity)
+                        if (pendingConnectOnResume) {
+                            pendingConnectOnResume = false
+                            val server = selectedServer ?: servers.firstOrNull()
+                            if (server != null && vpnState is VpnState.Disconnected) {
+                                val dns = try { vpnRepo.dnsServersForConnection() } catch (_: Exception) { emptyList() }
+                                val excludedApps = if (splitTunnelingEnabled) excludedPackages else emptySet()
+                                executeActualConnection(server, dns, excludedApps)
+                            }
+                        }
+                    }
+                }
+
                 LaunchedEffect(vpnState) {
                     when (vpnState) {
                         is VpnState.Connected -> {
                             if (isUserInitiatedConnect) {
                                 isUserInitiatedConnect = false
-                                val isPremium = userTier != "FREE"
-                                val adAllowed = !isPremium && adMobConfig.interstitialEnabled && adMobManager.canShowInterstitial() && adMobManager.isInterstitialReady()
-                                if (adAllowed) {
-                                    adMobManager.showInterstitial(this@MainActivity) {
-                                        if (tunnelManager.vpnState.value is VpnState.Connected) {
-                                            currentTab = Screen.Home; activeSubScreen = "connected"
-                                        }
-                                    }
-                                } else {
-                                    currentTab = Screen.Home; activeSubScreen = "connected"
-                                }
+                                currentTab = Screen.Home
+                                activeSubScreen = "connected"
                             }
                         }
                         is VpnState.Disconnected, is VpnState.Error -> {
@@ -415,7 +460,8 @@ class MainActivity : ComponentActivity() {
                                         rewardBusy = rewardBusy,
                                         onWatchReward = { watchReward() },
                                         serverStatusNow = serverStatusNow,
-                                        isVisible = visible
+                                        isVisible = visible,
+                                        isAdPreparing = isAdPreparing
                                     )
                                 },
                                 connection = {

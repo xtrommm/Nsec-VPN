@@ -11,8 +11,8 @@ android {
     applicationId = "com.nsec.vpn"
     minSdk = 24
     targetSdk = 37
-    versionCode = 5
-    versionName = "1.0.0"
+    versionCode = 13
+    versionName = "1.0.4"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -20,6 +20,7 @@ android {
   lint {
     checkReleaseBuilds = true
     warningsAsErrors = true
+    disable += setOf("ButtonCase", "UnusedResources", "AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable")
   }
 
   signingConfigs {
@@ -80,8 +81,7 @@ android {
 }
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
-  // Robolectric 4.17 uses SharedSecrets to bridge Android file descriptors to JDK 21.
-  // Export only this package to the test JVM; Android runtime permissions are unchanged.
+  // Robolectric uses SharedSecrets to bridge Android file descriptors to JDK 21.
   jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
   testLogging {
     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
